@@ -69,6 +69,54 @@ def format_decimal(value: Decimal) -> str:
     return "0" if text == "-0" else text
 
 
+
+
+
+
+# Zero-width characters, soft hyphens, BOM, and non-breaking spaces from PDF extractors
+_INVISIBLE_CHARS_RE = re.compile(r"[\u200b\u200c\u200d\ufeff\u00ad]")
+_NBSP_RE = re.compile(r"[\u00a0\u202f]")
+
+# Hyphenated line wraps inside words: "regu-\nlatory" -> "regulatory"
+_HYPHEN_WRAP_RE = re.compile(r"([A-Za-z])-\s*\r?\n\s*([A-Za-z])")
+
+# Currency symbol/prefix split from its number across a newline: "Rs.\n4.5 Cr" -> "Rs. 4.5 Cr"
+_SPLIT_CURRENCY_RE = re.compile(
+    r"(₹|\bRs\.?|\bINR|\bUSD|\bEUR|\$)\s*\r?\n\s*(\d)",
+    re.IGNORECASE,
+)
+
+# Stray footnote marker after a statutory year before punctuation: "Act, 2006 1 ." -> "Act, 2006."
+_ACT_FOOTNOTE_RE = re.compile(
+    r"(\b(?:19|20)\d{2})\s+\d{1,2}\s*([.,;:])"
+)
+
+# Extra space before Indian trailing "/-" terminator: "1,25,000 /-" -> "1,25,000/-"
+_TRAILING_SLASH_DASH_RE = re.compile(r"(\d)\s+/-")
+
+# Collapse repeated horizontal spaces/tabs (preserving newlines for Markdown tables)
+_MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+
+
+def sanitize_pdf_ocr_text(text: str) -> str:
+    """
+    Cleans common PDF extraction and OCR artifacts before numeric/math verification
+    without destroying newline boundaries needed for Markdown tables.
+    """
+    if not text:
+        return text
+
+    cleaned = _INVISIBLE_CHARS_RE.sub("", text)
+    cleaned = _NBSP_RE.sub(" ", cleaned)
+    cleaned = _HYPHEN_WRAP_RE.sub(r"\1\2", cleaned)
+    cleaned = _SPLIT_CURRENCY_RE.sub(r"\1 \2", cleaned)
+    cleaned = _ACT_FOOTNOTE_RE.sub(r"\1\2", cleaned)
+    cleaned = _TRAILING_SLASH_DASH_RE.sub(r"\1/-", cleaned)
+    cleaned = _MULTI_SPACE_RE.sub(" ", cleaned)
+    return cleaned
+
+
+
 def extract_canonical_numbers(text: str) -> list[tuple[str, Decimal, bool]]:
     """
     Extracts real quantitative values from text after masking dates, FY years, and IDs.
@@ -106,3 +154,47 @@ def extract_canonical_numbers(text: str) -> list[tuple[str, Decimal, bool]]:
         results.append((raw_span, val, is_pct))
 
     return results
+_CURRENCY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("INR", re.compile(r"(?:₹|\bRs\.?|\bINR)\s*(-?\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)),
+    ("USD", re.compile(r"(?:\$|\bUSD)\s*(-?\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)),
+    ("EUR", re.compile(r"(?:€|\bEUR)\s*(-?\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)),
+    ("GBP", re.compile(r"(?:£|\bGBP)\s*(-?\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)),
+    ("ZAR", re.compile(r"\bZAR\s*(-?\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)),
+    ("NAD", re.compile(r"\bNAD\s*(-?\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)),
+)
+
+
+def extract_currency_amounts(text: str) -> list[tuple[str, Decimal, str]]:
+    """Returns (currency_code, decimal_amount, matched_span) for explicit currency values."""
+    cleaned = sanitize_pdf_ocr_text(text)
+    found: list[tuple[str, Decimal, str]] = []
+    for code, pat in _CURRENCY_PATTERNS:
+        for match in pat.finditer(cleaned):
+            raw_num = match.group(1).replace(",", "")
+            try:
+                val = Decimal(raw_num)
+            except InvalidOperation:
+                continue
+            found.append((code, val, match.group(0)))
+    return found
+
+
+def find_currency_mismatches(answer: str, sources: list[str]) -> list[tuple[str, str, Decimal, str]]:
+    """
+    Detects claims where an explicit amount matches a source number ONLY under a
+    different explicit currency (e.g., claim says '$25960.0' while source has '₹25960.0').
+    Returns list of (claim_curr, source_curr, amount, span_text).
+    """
+    source_map: dict[Decimal, set[str]] = {}
+    for src in sources:
+        for code, val, _ in extract_currency_amounts(src):
+            source_map.setdefault(val.normalize(), set()).add(code)
+
+    mismatches: list[tuple[str, str, Decimal, str]] = []
+    for claim_code, val, span in extract_currency_amounts(answer):
+        norm_val = val.normalize()
+        src_codes = source_map.get(norm_val)
+        if src_codes and claim_code not in src_codes:
+            expected_code = min(src_codes)
+            mismatches.append((claim_code, expected_code, val, span))
+    return mismatches

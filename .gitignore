@@ -1,9 +1,42 @@
-.venv/
+# Python bytecode & caches
 __pycache__/
 *.py[cod]
-*.egg-info/
-dist/
+*$py.class
+*.so
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Packaging & build artifacts
 build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+
+# Testing, linting & typing caches
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 .coverage
+htmlcov/
+
+# Environment variables & secrets
+.env
+.env.*
+*.token
+
+# Local ML / Hugging Face caches (in case downloaded locally)
+.cache/
+*.safetensors
+*.bin
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

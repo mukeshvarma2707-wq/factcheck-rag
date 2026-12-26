@@ -12,8 +12,17 @@ _ALLOWED_OPS = {
     ast.Div: operator.truediv,
 }
 
+_ISO_CURRENCY_RE = re.compile(
+    r"(?:\b(?:INR|USD|EUR|GBP|ZAR|NAD|Rs\.?)\s*|[₹$€£])",
+    re.IGNORECASE,
+)
+
 _EQUATION_RE = re.compile(
-    r"(?P<lhs>[$₹€£\d,.\s+\-*/()%]+?)\s*=\s*[$₹€£]?\s*(?P<rhs>-?[\d,]+(?:\.\d+)?)"
+    r"(?P<lhs>(?:(?:\b(?:INR|USD|EUR|GBP|ZAR|NAD|Rs\.?)\s*)|[$₹€£\d,.\s+\-*/()%])+?)"
+    r"\s*=\s*"
+    r"(?:(?:\b(?:INR|USD|EUR|GBP|ZAR|NAD|Rs\.?)\s*)|[$₹€£]\s*)?"
+    r"(?P<rhs>-?[\d,]+(?:\.\d+)?)",
+    re.IGNORECASE,
 )
 
 _PCT_ADJUST_RE = re.compile(
@@ -22,7 +31,8 @@ _PCT_ADJUST_RE = re.compile(
 
 
 def _normalize_lhs(lhs: str) -> str:
-    cleaned = re.sub(r"[$₹€£,]", "", lhs).strip()
+    cleaned = _ISO_CURRENCY_RE.sub("", lhs)
+    cleaned = cleaned.replace(",", "").strip()
     # Rewrite "10000 + 18%" -> "(10000 * (1 + 18 / 100))"
     cleaned = _PCT_ADJUST_RE.sub(
         lambda m: f"({m.group('base')} * (1 {m.group('op')} {m.group('pct')} / 100))",

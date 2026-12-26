@@ -197,6 +197,18 @@ CASES: list[BenchCase] = [
         should_pass=False,
         requires_nli=True,
     ),
+    # --- 8. Cross-Chunk Recency / Superseded Circular Conflict (Requires NLI) ---
+    BenchCase(
+        id="nli_superseded_circular_cross_chunk",
+        category="nli_binding",
+        sources=[
+            "RBI Circular FY2024-25 (Original): Authorised Dealers must maintain a Foreign Exchange Risk Reserve (FERR) of ₹420 Cr for all FX derivative contracts.",
+            "RBI Circular FY2025-26 (Amended): Authorised Dealers are no longer required to maintain a Foreign Exchange Risk Reserve (FERR) of ₹420 Cr; the revised reserve requirement is ₹180 Cr.",
+        ],
+        answer="Authorised Dealers must maintain a Foreign Exchange Risk Reserve (FERR) of ₹420 Cr for all FX derivative contracts.",
+        should_pass=False,
+        requires_nli=True,
+    ),
 ]
 
 
