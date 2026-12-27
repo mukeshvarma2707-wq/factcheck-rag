@@ -7,6 +7,11 @@ from factcheck_rag.normalizer import extract_canonical_numbers
 _MAX_VALUES_FOR_DERIVATION = 25
 
 
+def _is_derivable_candidate(val: Decimal) -> bool:
+    """Exclude calendar years (1900-2100) from pairwise derived arithmetic."""
+    return not (val == val.to_integral_value() and Decimal(1900) <= abs(val) <= Decimal(2100))
+
+
 def build_source_number_pool(
     sources: list[str],
     allow_derived: bool = True,
@@ -22,8 +27,9 @@ def build_source_number_pool(
                 pool.add(val)
                 base_values.append(val)
 
-    if allow_derived and len(base_values) <= _MAX_VALUES_FOR_DERIVATION:
-        for a, b in combinations(base_values, 2):
+    derivable = [v for v in base_values if _is_derivable_candidate(v)]
+    if allow_derived and len(derivable) <= _MAX_VALUES_FOR_DERIVATION:
+        for a, b in combinations(derivable, 2):
             pool.add(a + b)
             pool.add(abs(a - b))
 

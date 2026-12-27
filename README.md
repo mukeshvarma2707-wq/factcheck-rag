@@ -30,3 +30,12 @@ python eval/benchmark.py --nli
 python eval/hard_benchmark.py
 python eval/real_holdout_eval.py --dataset eval/real_holdout.jsonl
 python eval/real_holdout_eval.py --dataset eval/real_holdout.jsonl --nli
+
+### Real-World Multi-Domain Holdout (56 Cases: `billflow-ai` + `regwatch-india`)
+
+| Mode | P | R | F1 | FPR | Mean Latency | Throughput (CPU) | Peak RAM (traced) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Deterministic Only** | `1.000` | `0.636` | **`0.778`** | `0.000` | `1.96 ms` | **`363.73 q/s`** | `0.05 MB` |
+| **Deterministic + NLI** | `0.968` | `0.909` | **`0.937`** | `0.043` | `280.59 ms` | **`2.74 q/s`** | `0.17 MB` |
+
+*Includes `dual_currency`, `tax_error`, `gst_invoice`, `invoice_math`, `entity_swap`, `reg_clean`, `reg_num_swap`, and `reg_negation_flip`. Known limits documented on the 56-case set: multi-level dotted section numbers (`Para 4.2.3.(iii)(c)`), masked effective-date collisions, and 1 `billflow-ai` subtotal boundary case (`CN-2026-0974`).*

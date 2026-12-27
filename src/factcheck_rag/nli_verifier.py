@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from factcheck_rag.normalizer import extract_canonical_numbers, format_decimal
 
@@ -155,7 +155,7 @@ def check_sentences_entailment_batch(
     canon_sentences = [_canonicalize_text_numbers(s) for s in sentences]
     source_keywords = [_extract_keywords(cs) for cs in canon_sources]
 
-    pairs: list[tuple[str, str]] = []
+    pairs: list[list[str]] = []
     pair_meta: list[tuple[int, int]] = []  # (sentence_idx, source_idx)
 
     for s_idx, canon_sent in enumerate(canon_sentences):
@@ -164,15 +164,15 @@ def check_sentences_entailment_batch(
             sent_kw, source_keywords, max_chunks_per_sentence=max_chunks_per_sentence
         )
         for src_idx in rel_indices:
-            pairs.append((canon_sources[src_idx], canon_sent))
+            pairs.append([canon_sources[src_idx], canon_sent])
             pair_meta.append((s_idx, src_idx))
 
     if not pairs:
         return [(True, None) for _ in sentences]
 
     model = _load_model(model_name)
-    scores_batch = model.predict(pairs, batch_size=batch_size, apply_softmax=True)
-
+    raw_scores = model.predict(pairs, batch_size=batch_size, apply_softmax=True)
+    scores_batch: list[Any] = raw_scores.tolist() if hasattr(raw_scores, "tolist") else list(raw_scores)
     per_sentence: list[list[tuple[int, int, float, float]]] = [[] for _ in sentences]
     for (s_idx, src_idx), scores in zip(pair_meta, scores_batch, strict=False):
         per_sentence[s_idx].append(

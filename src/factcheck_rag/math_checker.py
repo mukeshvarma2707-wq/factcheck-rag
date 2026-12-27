@@ -53,7 +53,10 @@ def _eval_ast(node: ast.AST) -> Decimal:
         right = _eval_ast(node.right)
         if isinstance(node.op, ast.Div) and right == 0:
             raise ValueError("Division by zero")
-        return _ALLOWED_OPS[type(node.op)](left, right)
+        result = _ALLOWED_OPS[type(node.op)](left, right)
+        if not isinstance(result, Decimal):
+            raise ValueError(f"Expected Decimal, got {type(result).__name__}")
+        return result
     raise ValueError("Unsupported AST expression")
 
 
