@@ -7,6 +7,7 @@ from factcheck_rag.models import ClaimIssue, VerificationReport, ViolationType
 from factcheck_rag.nli_verifier import check_sentences_entailment_batch
 from factcheck_rag.normalizer import (
     extract_canonical_numbers,
+    find_citation_mismatches,
     find_currency_mismatches,
     format_decimal,
 )
@@ -26,7 +27,7 @@ def verify(
     use_nli: bool = False,
     rel_tol: float = 0.001,
 ) -> VerificationReport:
-    """Deterministically verifies numeric grounding, inline math, currency consistency, and optional NLI consistency."""
+    """Deterministically verifies numeric grounding, inline math, currency consistency, legal citations, and optional NLI consistency."""
     start = time.perf_counter()
     sentences = [s.strip() for s in _SENTENCE_SPLIT.split(answer.strip()) if s.strip()]
     source_pool = build_source_number_pool(sources, allow_derived=allow_derived_numbers)
@@ -91,6 +92,18 @@ def verify(
                     f"Currency mismatch: claim uses {claim_curr} for {val}, "
                     f"but source specifies {expected_curr}."
                 ),
+            )
+        )
+
+    for bad_cite in find_citation_mismatches(answer, sources):
+        total_checks += 1
+        issues.append(
+            ClaimIssue(
+                sentence=answer,
+                span_text=bad_cite,
+                violation=ViolationType.UNGROUNDED_NUMBER,
+                actual=bad_cite,
+                reason=f"Ungrounded legal citation: '{bad_cite}' not found in sources.",
             )
         )
 

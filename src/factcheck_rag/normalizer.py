@@ -19,6 +19,7 @@ SCALE_MULTIPLIERS: dict[str, Decimal] = {
 }
 
 # Ordered from most specific to least specific to avoid partial matches.
+# Ordered from most specific to least specific to avoid partial matches.
 _MASK_PATTERNS: tuple[re.Pattern[str], ...] = (
     # Dates: 15-12-2026, 15/12/2026, 2026-12-15, 15 Dec 2026, December 15, 2026
     re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b"),
@@ -38,7 +39,12 @@ _MASK_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bQ[1-4]\b", re.IGNORECASE),
     # Invoice / Reference / Circular IDs: INV-2026-042, Circular No. 31, Ref: #1234
     re.compile(r"\b(?:INV|PO|REF|DOC|GSTIN)[-#:\s]*[A-Z0-9]+(?:[-/][A-Z0-9]+)*\b", re.IGNORECASE),
-    re.compile(r"\b(?:Circular|Notification|Order|Notice|Rule|Clause|Article|Section|Sec\.?|Para\.?)\s+(?:No\.?\s*)?\d+[A-Z]?(?:\(\d+\))*\b", re.IGNORECASE),
+    # Legal citations: Section 2(87), Para 4.2.3.(iii)(c), Paragraph 3.4 (ii), Circular No. 31
+    re.compile(
+        r"\b(?:Circular|Notification|Order|Notice|Rule|Clause|Article|Section|Sec\.?|Paragraph|Para\.?)"
+        r"\s+(?:No\.?\s*)?\d+[A-Z]?(?:\.\d+[A-Z]?)*(?:\.?\s*\([a-z0-9ivx]+\))*",
+        re.IGNORECASE,
+    ),
     # Accounting/hash IDs like #INV-2026-042 or #42
     re.compile(r"#\s*[A-Z0-9]+(?:[-/][A-Z0-9]+)*", re.IGNORECASE),
 )
@@ -198,3 +204,31 @@ def find_currency_mismatches(answer: str, sources: list[str]) -> list[tuple[str,
             expected_code = min(src_codes)
             mismatches.append((claim_code, expected_code, val, span))
     return mismatches
+
+
+_LEGAL_CITATION_RE = re.compile(
+    r"\b(?:Circular|Notification|Order|Notice|Rule|Clause|Article|Section|Sec\.?|Paragraph|Para\.?)"
+    r"\s+(?:No\.?\s*)?(\d+[A-Z]?(?:\.\d+[A-Z]?)*(?:\.?\s*\([a-z0-9ivx]+\))*)",
+    re.IGNORECASE,
+)
+
+
+def extract_legal_citations(text: str) -> set[str]:
+    """Returns normalized citation identifiers like '4.2.3(iii)(c)' or '3.4(ii)'."""
+    citations: set[str] = set()
+    for match in _LEGAL_CITATION_RE.finditer(text):
+        norm = re.sub(r"[\s.]+(?=\()", "", match.group(1)).lower().replace(" ", "")
+        citations.add(norm)
+    return citations
+
+
+def find_citation_mismatches(answer: str, sources: list[str]) -> list[str]:
+    """Returns legal citations present in the answer that do not appear in any source chunk."""
+    source_citations: set[str] = set()
+    for src in sources:
+        source_citations |= extract_legal_citations(src)
+
+    if not source_citations:
+        return []
+
+    return sorted(c for c in extract_legal_citations(answer) if c not in source_citations)
