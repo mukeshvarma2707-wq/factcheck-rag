@@ -55,3 +55,32 @@ def test_dates_fy_and_ids_masked_from_number_pool():
     bad_answer = "The limit was ₹2,057."
     bad_report = verify(bad_answer, sources)
     assert bad_report.passed is False
+
+
+def test_legal_citation_extraction_and_swap_detection() -> None:
+    from factcheck_rag import verify
+    from factcheck_rag.normalizer import (
+        extract_canonical_numbers,
+        extract_legal_citations,
+        find_citation_mismatches,
+    )
+
+    source = ["Para 4.2.2.(iii)(c) shall be inserted as under: KYC norms apply."]
+    swapped_answer = "Para 4.2.3.(iii)(c) shall be inserted as under:."
+    exact_answer = "Para 4.2.2.(iii)(c) shall be inserted as under:."
+
+    # 1. Masked cleanly so '.2.3' never leaks into the numeric Decimal pool
+    assert extract_canonical_numbers(swapped_answer) == []
+
+    # 2. Normalized exact-set citation extraction
+    assert extract_legal_citations(source[0]) == {"4.2.2(iii)(c)"}
+    assert extract_legal_citations(swapped_answer) == {"4.2.3(iii)(c)"}
+
+    # 3. Exact mismatch detection catches swaps and passes identical citations
+    assert find_citation_mismatches(swapped_answer, source) == ["4.2.3(iii)(c)"]
+    assert find_citation_mismatches(exact_answer, source) == []
+
+    # 4. End-to-end verify() fails deterministically on the swapped citation
+    report = verify(swapped_answer, source, use_nli=False)
+    assert not report.passed
+    assert any("4.2.3(iii)(c)" in issue.reason for issue in report.issues)
