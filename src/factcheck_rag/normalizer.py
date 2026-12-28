@@ -19,7 +19,6 @@ SCALE_MULTIPLIERS: dict[str, Decimal] = {
 }
 
 # Ordered from most specific to least specific to avoid partial matches.
-# Ordered from most specific to least specific to avoid partial matches.
 _MASK_PATTERNS: tuple[re.Pattern[str], ...] = (
     # Dates: 15-12-2026, 15/12/2026, 2026-12-15, 15 Dec 2026, December 15, 2026
     re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b"),
@@ -50,8 +49,8 @@ _MASK_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _NUM_PATTERN = re.compile(
-    r"(?P<neg_paren>\()?\s*"
-    r"(?P<sign_pre>-)?\s*"
+    r"(?P<neg_paren>\((?=\s*(?:-?\s*(?:[$₹€£]|Rs\.?|INR)?\s*-?\d[\d,]*(?:\.\d+)?\s*(?:%|percent|bps?|basis\s+points?|k|thousand|lakhs?|lac|mn|million|m|crores?|cr|bn|billion|b)?\s*\))))?"
+    r"\s*(?P<sign_pre>-)?\s*"
     r"(?P<currency>[$₹€£]|Rs\.?|INR)?\s*"
     r"(?P<num>-?\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|-?\d+(?:\.\d+)?)"
     r"\s*(?P<unit>%|percent|bps?|basis\s+points?|k|thousand|lakhs?|lac|mn|million|m|crores?|cr|bn|billion|b)?(?!\w)"
@@ -73,10 +72,6 @@ def format_decimal(value: Decimal) -> str:
     normalized = value.normalize()
     text = format(normalized, "f")
     return "0" if text == "-0" else text
-
-
-
-
 
 
 # Zero-width characters, soft hyphens, BOM, and non-breaking spaces from PDF extractors
@@ -122,7 +117,6 @@ def sanitize_pdf_ocr_text(text: str) -> str:
     return cleaned
 
 
-
 def extract_canonical_numbers(text: str) -> list[tuple[str, Decimal, bool]]:
     """
     Extracts real quantitative values from text after masking dates, FY years, and IDs.
@@ -135,14 +129,11 @@ def extract_canonical_numbers(text: str) -> list[tuple[str, Decimal, bool]]:
         raw_num = match.group("num").replace(",", "")
         try:
             val = Decimal(raw_num)
-            # Handle leading minus before currency (-₹12.5 Cr) or accounting parens ((₹12.5 Cr))
-            if match.group("sign_pre") and val > 0 or match.group("neg_paren") and match.group("close_paren") and val > 0:
-                val = -val
         except InvalidOperation:
             continue
 
-        # Treat balanced parentheses around a number as accounting negative: (₹12.5 Cr)
-        if match.group("neg_paren") and match.group("close_paren") and val > 0:
+        is_balanced_paren = bool(match.group("neg_paren") and match.group("close_paren"))
+        if (match.group("sign_pre") or is_balanced_paren) and val > 0:
             val = -val
 
         unit = (match.group("unit") or "").lower().strip()
@@ -157,9 +148,14 @@ def extract_canonical_numbers(text: str) -> list[tuple[str, Decimal, bool]]:
             val = val * SCALE_MULTIPLIERS[unit]
 
         raw_span = match.group(0).strip()
+        if not is_balanced_paren:
+            raw_span = raw_span.lstrip("(").rstrip(")").strip()
+
         results.append((raw_span, val, is_pct))
 
     return results
+
+
 _CURRENCY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("INR", re.compile(r"(?:₹|\bRs\.?|\bINR)\s*(-?\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)),
     ("USD", re.compile(r"(?:\$|\bUSD)\s*(-?\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)),
