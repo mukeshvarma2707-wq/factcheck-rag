@@ -1,0 +1,23 @@
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: factcheck-jaeger
+    ports:
+      - "16686:16686"   # Jaeger Web UI
+      - "4318:4318"     # OTLP HTTP trace receiver
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+
+  gateway:
+    build: .
+    container_name: factcheck-gateway
+    depends_on:
+      - jaeger
+    ports:
+      - "8000:8000"
+    environment:
+      - OTEL_SERVICE_NAME=factcheck-gateway
+      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://jaeger:4318/v1/traces
+      - AUDIT_DB_PATH=/data/audit_log.duckdb
+    volumes:
+      - ./data:/data
